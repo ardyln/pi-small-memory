@@ -42,7 +42,7 @@ The second prompt was longer, so the two are not strictly like with like. What s
 
 ## Set up
 
-Tested with Pi 1.5.0, Ollama 0.40.21 and Node.js 24 on Linux.
+Measured with Pi 1.5.0 and since then running on Pi 1.9.1, with Ollama 0.40.21 and Node.js 24 on Linux.
 
 **1. The model.** The Ollama service needs `OLLAMA_FLASH_ATTENTION=1` and `OLLAMA_KV_CACHE_TYPE=q8_0`. Then, with [config/Modelfile](config/Modelfile):
 
