@@ -1,0 +1,319 @@
+#!/bin/sh
+# find-recipes "a task in your own words"          the closest saved recipe (SKILL.md), by meaning
+# find-recipes --now "..."                         answers from the present index and brings it up to date afterwards
+# find-recipes --json ...                          output JSON (null if nothing meets --min-score)
+# find-recipes --dir DIR --status-dir DIR          override skills or status directory
+# find-recipes --min-score 0.40                    minimum cosine similarity (default 0.40)
+# find-recipes --refresh                           update the recipe index now
+# find-recipes --list | --status                   list saved recipes and their proven/unproven status
+# find-recipes --prove SLUG [--session ID] [--note TEXT]   mark a recipe proven after a real check in a later session
+# find-recipes --unprove SLUG                      reset a recipe back to unproven
+set -e
+
+H=${FIND_TEXT_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/find-text}
+Q=$H/qmd/node_modules/.bin/qmd
+AGENT_DIR=${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}
+if [ -n "${RECIPES_DIR:-}" ]; then
+  SKILLS_DIR=$RECIPES_DIR
+elif [ -f "$H/recipes-folder" ]; then
+  SKILLS_DIR=$(cat "$H/recipes-folder")
+else
+  SKILLS_DIR="$AGENT_DIR/pi-hermes-memory/skills"
+fi
+STATUS_DIR=${RECIPE_STATUS_DIR:-$AGENT_DIR/recipe-status}
+if [ -f "$H/recipes.py" ]; then
+  RECIPES_PY="$H/recipes.py"
+else
+  SELF_DIR=$(dirname "$(readlink -f "$0")")
+  RECIPES_PY="$SELF_DIR/recipes.py"
+fi
+export XDG_CACHE_HOME="$H/cache" XDG_CONFIG_HOME="$H/config" QMD_FORCE_CPU=1 NODE_LLAMA_CPP_GPU=false
+
+now=
+json_out=
+mode=search
+min_score=0.40
+target_slug=
+session_id=
+note_text=
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -h|--help)
+      sed -n '2,10p' "$0" | cut -c3-
+      exit 0 ;;
+    --now) now=1; shift ;;
+    --json) json_out=1; shift ;;
+    --refresh) mode=refresh; shift ;;
+    --list|--status) mode=list; shift ;;
+    --dir) [ "$#" -ge 2 ] || { echo "Missing value for --dir" >&2; exit 1; }; SKILLS_DIR=$2; shift 2 ;;
+    --dir=*) SKILLS_DIR=${1#--dir=}; shift ;;
+    --status-dir) [ "$#" -ge 2 ] || { echo "Missing value for --status-dir" >&2; exit 1; }; STATUS_DIR=$2; shift 2 ;;
+    --status-dir=*) STATUS_DIR=${1#--status-dir=}; shift ;;
+    --min-score) [ "$#" -ge 2 ] || { echo "Missing value for --min-score" >&2; exit 1; }; min_score=$2; shift 2 ;;
+    --min-score=*) min_score=${1#--min-score=}; shift ;;
+    --prove) [ "$#" -ge 2 ] || { echo "Missing value for --prove" >&2; exit 1; }; mode=prove; target_slug=$2; shift 2 ;;
+    --prove=*) mode=prove; target_slug=${1#--prove=}; shift ;;
+    --unprove) [ "$#" -ge 2 ] || { echo "Missing value for --unprove" >&2; exit 1; }; mode=unprove; target_slug=$2; shift 2 ;;
+    --unprove=*) mode=unprove; target_slug=${1#--unprove=}; shift ;;
+    --session) [ "$#" -ge 2 ] || { echo "Missing value for --session" >&2; exit 1; }; session_id=$2; shift 2 ;;
+    --session=*) session_id=${1#--session=}; shift ;;
+    --note) [ "$#" -ge 2 ] || { echo "Missing value for --note" >&2; exit 1; }; note_text=$2; shift 2 ;;
+    --note=*) note_text=${1#--note=}; shift ;;
+    --) shift; break ;;
+    -*) echo "Unknown option: $1" >&2; exit 1 ;;
+    *) break ;;
+  esac
+done
+
+refresh() {
+  mkdir -p "$H/recipes"
+  exec 9>"$H/recipes.lock"; flock 9
+  rc=0
+  # recipes that changed since the last search are staged without frontmatter; unchanged ones keep their index
+  if python3 "$RECIPES_PY" "$SKILLS_DIR" "$H/recipes"; then
+    exec 8>"$H/qmd.lock"; flock 8
+    ("$Q" update >/dev/null 2>&1 && "$Q" embed -c recipes --timeout 0 >/dev/null 2>&1 && mv "$H/recipes/.new" "$H/recipes/.done") || rc=$?
+    flock -u 8
+    exec 8>&-
+  fi
+  flock -u 9
+  exec 9>&-
+  return "$rc"
+}
+
+case "$mode" in
+  refresh)
+    refresh
+    exit 0 ;;
+  prove|unprove|list)
+    exec python3 - "$mode" "$SKILLS_DIR" "$STATUS_DIR" "$RECIPES_PY" "$json_out" "$target_slug" "$session_id" "$note_text" <<'PY'
+from datetime import datetime, timezone
+import glob
+import json
+import os
+import sys
+import tempfile
+
+mode, skills_dir, status_dir, recipes_py, json_out, slug, session_id, note_text = sys.argv[1:9]
+skills_dir = os.path.expanduser(skills_dir)
+status_dir = os.path.expanduser(status_dir)
+sys.path.insert(0, os.path.dirname(recipes_py))
+import recipes  # noqa: E402
+
+status_file = os.path.join(status_dir, "status.json")
+try:
+    with open(status_file, encoding="utf-8") as f:
+        data = json.load(f)
+    if not isinstance(data, dict):
+        data = {}
+except (OSError, ValueError):
+    data = {}
+
+
+def write_status(obj):
+    os.makedirs(status_dir, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=".status-", suffix=".tmp", dir=status_dir)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as wf:
+            json.dump(obj, wf, indent=2)
+            wf.write("\n")
+        os.replace(tmp_path, status_file)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
+def validate_slug(value):
+    if not value or "/" in value or "\\" in value or value in (".", ".."):
+        sys.exit(f"Invalid recipe name: {value!r}")
+
+
+def now_iso():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+if mode == "list":
+    items = []
+    if os.path.isdir(skills_dir):
+        for f in sorted(glob.glob(os.path.join(skills_dir, "*", "SKILL.md"))):
+            s = os.path.basename(os.path.dirname(f))
+            sha = recipes.file_sha256(f)
+            entry = data.get(s) if isinstance(data.get(s), dict) else {}
+            eff = "proven" if entry.get("status") == "proven" and entry.get("hash") == sha else "unproven"
+            items.append({
+                "slug": s,
+                "status": eff,
+                "updatedAt": entry.get("updatedAt"),
+                "provenAt": entry.get("provenAt") if eff == "proven" else None,
+            })
+    if json_out:
+        print(json.dumps(items, ensure_ascii=False))
+    elif not items:
+        print("No recipes saved.")
+    else:
+        for it in items:
+            print(f"{it['slug']}\t{it['status']}")
+elif mode == "prove":
+    validate_slug(slug)
+    skill_file = os.path.join(skills_dir, slug, "SKILL.md")
+    if not os.path.isfile(skill_file):
+        sys.exit(f"Recipe '{slug}' not found in {skills_dir}")
+    sha = recipes.file_sha256(skill_file)
+    prev = data.get(slug) if isinstance(data.get(slug), dict) else {}
+    if session_id and prev.get("createdSession") == session_id:
+        sys.exit(f"Cannot prove '{slug}' in the same session that created or edited it; check it in a later session first.")
+    ts = now_iso()
+    entry = {
+        "status": "proven",
+        "hash": sha,
+        "updatedAt": ts,
+        "provenAt": ts,
+        "provenSession": session_id or "cli",
+        "provenBy": note_text or "check",
+    }
+    if prev.get("createdSession"):
+        entry["createdSession"] = prev["createdSession"]
+    data[slug] = entry
+    write_status(data)
+    if json_out:
+        print(json.dumps({"slug": slug, **entry}, ensure_ascii=False))
+    else:
+        print(f"Proven: {slug} ({sha[:8]})")
+elif mode == "unprove":
+    validate_slug(slug)
+    skill_file = os.path.join(skills_dir, slug, "SKILL.md")
+    if not os.path.isfile(skill_file) and slug not in data:
+        sys.exit(f"Recipe '{slug}' not found")
+    prev = data.get(slug) if isinstance(data.get(slug), dict) else {}
+    sha = recipes.file_sha256(skill_file) if os.path.isfile(skill_file) else prev.get("hash", "")
+    entry = {"status": "unproven", "hash": sha, "updatedAt": now_iso()}
+    if prev.get("createdSession"):
+        entry["createdSession"] = prev["createdSession"]
+    data[slug] = entry
+    write_status(data)
+    if json_out:
+        print(json.dumps({"slug": slug, **entry}, ensure_ascii=False))
+    else:
+        print(f"Unproven: {slug}")
+PY
+    ;;
+esac
+
+[ "$#" -ge 1 ] && [ -n "$*" ] || { sed -n '2,10p' "$0" | cut -c3-; exit 1; }
+raw_q="$*"
+
+# Zero-recipe fast path: avoid starting qmd when no recipes exist.
+has_skills=0
+for _f in "$SKILLS_DIR"/*/SKILL.md; do
+  if [ -f "$_f" ]; then has_skills=1; break; fi
+done
+has_indexed=0
+for _f in "$H/recipes"/*.md; do
+  if [ -f "$_f" ]; then has_indexed=1; break; fi
+done
+
+if [ "$has_skills" -eq 0 ] && [ "$has_indexed" -eq 0 ]; then
+  if [ -n "$json_out" ]; then echo "null"; else echo "Nothing found."; fi
+  exit 0
+fi
+
+if [ "$has_skills" -eq 0 ] && [ "$has_indexed" -ne 0 ]; then
+  if [ -n "$now" ]; then
+    refresh </dev/null >/dev/null 2>&1 &
+  else
+    refresh
+  fi
+  if [ -n "$json_out" ]; then echo "null"; else echo "Nothing found."; fi
+  exit 0
+fi
+
+refreshed=
+if [ -z "$now" ] || [ "$has_indexed" -eq 0 ]; then
+  refresh
+  refreshed=1
+fi
+
+q=$(python3 -c 'import re, sys; q = re.sub(r"[\r\n]+", " ", sys.argv[1]).replace("\"", " "); print(" ".join(re.sub(r"(^|\s)-+(?=\w)", r"\1", q).split()))' "$raw_q")
+
+if [ -z "$q" ]; then
+  if [ -n "$json_out" ]; then echo "null"; else echo "Nothing found."; fi
+  if [ -n "$now" ] && [ -z "$refreshed" ]; then refresh </dev/null >/dev/null 2>&1 & fi
+  exit 0
+fi
+
+qmd_out=$("$Q" query "vec: $q" --no-rerank --explain -n 1 -c recipes --format json --full 2>/dev/null)
+
+printf '%s' "$qmd_out" | python3 -c '
+import json
+import os
+import sys
+
+skills_dir, status_dir, recipes_py, min_score_s, json_out = sys.argv[1:6]
+skills_dir = os.path.expanduser(skills_dir)
+status_dir = os.path.expanduser(status_dir)
+min_score = float(min_score_s)
+sys.path.insert(0, os.path.dirname(recipes_py))
+import recipes
+
+t = sys.stdin.read()
+try:
+    results = json.loads(t[t.index("["):])
+except ValueError:
+    results = []
+
+
+def emit_none():
+    print("null" if json_out else "Nothing found.")
+    sys.exit(0)
+
+
+if not results:
+    emit_none()
+
+top = results[0]
+vs = (top.get("explain") or {}).get("vectorScores") or []
+score = float(vs[0]) if vs else 0.0
+if score < min_score:
+    emit_none()
+
+file_ref = str(top.get("file") or "")
+if file_ref.startswith("qmd://recipes/"):
+    slug = file_ref[len("qmd://recipes/"):]
+else:
+    slug = os.path.basename(file_ref)
+if slug.endswith(".md"):
+    slug = slug[:-3]
+
+skill_file = os.path.join(skills_dir, slug, "SKILL.md")
+if not slug or "/" in slug or "\\" in slug or not os.path.isfile(skill_file):
+    emit_none()
+
+sha = recipes.file_sha256(skill_file)
+status_file = os.path.join(status_dir, "status.json")
+try:
+    with open(status_file, encoding="utf-8") as f:
+        status_map = json.load(f)
+    if not isinstance(status_map, dict):
+        status_map = {}
+except (OSError, ValueError):
+    status_map = {}
+
+entry = status_map.get(slug) if isinstance(status_map.get(slug), dict) else {}
+status = "proven" if entry.get("status") == "proven" and entry.get("hash") == sha else "unproven"
+
+with open(skill_file, encoding="utf-8", errors="replace") as rf:
+    text = recipes.format_recipe(rf.read(), slug).strip()
+
+if json_out:
+    print(json.dumps({"slug": slug, "score": round(score, 4), "status": status, "text": text}, ensure_ascii=False))
+else:
+    print(f"[status: {status}, score: {score:.2f}]\n\n{text}")
+' "$SKILLS_DIR" "$STATUS_DIR" "$RECIPES_PY" "$min_score" "$json_out"
+
+if [ -n "$now" ] && [ -z "$refreshed" ]; then
+  refresh </dev/null >/dev/null 2>&1 &
+fi

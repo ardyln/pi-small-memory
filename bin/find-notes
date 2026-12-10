@@ -12,17 +12,29 @@ if [ "$1" = --now ]; then now=1; shift; fi
 refresh() {
   mkdir -p "$H/notes"
   exec 9>"$H/notes.lock"; flock 9
+  rc=0
   # notes that changed since the last search are cut into passages again; unchanged passages keep their index
-  if python3 "$H/notes.py" "$N" "$H/notes"; then "$Q" update >/dev/null 2>&1 && "$Q" embed --timeout 0 >/dev/null 2>&1 && mv "$H/notes/.new" "$H/notes/.done"; fi
+  if python3 "$H/notes.py" "$N" "$H/notes"; then
+    exec 8>"$H/qmd.lock"; flock 8
+    ("$Q" update >/dev/null 2>&1 && "$Q" embed --timeout 0 >/dev/null 2>&1 && mv "$H/notes/.new" "$H/notes/.done") || rc=$?
+    flock -u 8
+    exec 8>&-
+  fi
   flock -u 9
+  exec 9>&-
+  return "$rc"
 }
 [ -n "$now" ] || refresh
-q=$(printf %s "$1" | tr '\n' ' ')
-"$Q" query "vec: $q" --no-rerank -n 3 -c notes --format json --full 2>/dev/null | python3 -c '
+q=$(python3 -c 'import re, sys; q = re.sub(r"[\r\n]+", " ", sys.argv[1]).replace("\"", " "); print(" ".join(re.sub(r"(^|\s)-+(?=\w)", r"\1", q).split()))' "$1")
+if [ -n "$q" ]; then
+  "$Q" query "vec: $q" --no-rerank -n 3 -c notes --format json --full 2>/dev/null | python3 -c '
 import json, sys
 t = sys.stdin.read()
 try: R = json.loads(t[t.index("["):])
 except ValueError: R = []
 if not R: print("Nothing found. Try other words.")
 for r in R: print("=== " + r["file"].replace("qmd://", "") + "\n" + r["body"].strip() + "\n")'
+else
+  echo "Nothing found. Try other words."
+fi
 if [ -n "$now" ]; then refresh </dev/null >/dev/null 2>&1 & fi

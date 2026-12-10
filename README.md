@@ -13,6 +13,7 @@ The idea: a small model does not need a huge memory if the tools around it decid
 | `find-text` | finds passages in your own books and texts by meaning, on the processor, using [qmd](https://github.com/tobi/qmd) | script here, qmd MIT |
 | [pi-hermes-memory](https://github.com/chandra447/pi-hermes-memory) | lets the model save recipes of work that succeeded | MIT, installed separately |
 | `recall-notes.ts` + `find-notes` | searches your own Markdown notes by meaning and puts the closest passages in front of the model with every message; off by default | here |
+| `recall-recipes.ts` + `find-recipes` | searches saved recipes by meaning and puts the closest match in front of the model, marked proven or unproven; off by default | here |
 | `read-only.ts` | folders the model may read but never change | here |
 | `hide-tools.ts` | keeps that add-on's other tools out of the prompt | here |
 
@@ -34,7 +35,7 @@ The second prompt was longer, so the two are not strictly like with like. What s
 
 **Search by meaning:** the right passage was among the first three for 9 of 10 questions over two books (875 passages), at about 1.5 seconds a search on a laptop processor.
 
-**Recipes: saving works, recall does not yet.** After solving a task the model wrote a clear, correct recipe in about two minutes. In three new sessions it saw the recipe's name and description and never opened it. The new question was also too easy to show a benefit: it was right 3 of 3 times with the recipe available and 3 of 3 without. Next step: search the recipes by meaning and put the best match in front of the model.
+**Recipes: saving works; recall by meaning and proven/unproven tracking are now built.** After solving a task the model wrote a clear, correct recipe in about two minutes. In three new sessions it saw the recipe's name and description and never opened it. The new question was also too easy to show a benefit: it was right 3 of 3 times with the recipe available and 3 of 3 without. `recall-recipes.ts` + `find-recipes` now search saved `SKILL.md` recipes by meaning and put the single closest match in front of the model (cosine threshold `0.40`; measured `0.45`–`0.69` on related sensor tasks vs `0.12`–`0.26` on unrelated prompts with `embeddinggemma`). New or edited recipes are marked `unproven`, and only become `proven` for that exact file hash after a real check in a later session (`/recipe-prove` or `find-recipes --prove`). Measuring its benefit on harder tasks comes next.
 
 **Your own notes: they only help when put in front of the model.** With access to the notes and an instruction to search them, the model was asked a safety question that one of them answers with a clear rule. It did not look and gave the opposite advice. With `recall-notes.ts` it quoted the rule and answered correctly. The search takes about 1.7 seconds per message. One trap: when the passages came with file names, the model went looking for those files until its time was up, so they are now shown without names.
 
@@ -91,6 +92,21 @@ find-notes "a question in your own words"
 ```
 
 The search works on copies, and changed notes are picked up by themselves. `read-only.ts` refuses the write and edit tools in that folder and runs every bash command with the folder mounted read-only. It does not stop the model from repeating what it has read, for example in a web search; against that there is only an instruction. So keep passwords and keys out of the notes.
+
+**5. Saved recipes** (optional, needs step 3 and [bubblewrap](https://github.com/containers/bubblewrap)). Indexes `pi-hermes-memory` recipes (`SKILL.md`) and injects the single closest match when similar enough:
+
+```sh
+mkdir -p -m 700 $H/recipes ~/.pi/agent/recipe-status
+cp bin/recipes.py $H/
+# Add under collections: (before models:) in $H/config/qmd/index.yml:
+#   recipes:
+#     path: ~/.local/share/find-text/recipes
+#     pattern: "**/*.md"
+cp bin/find-recipes ~/.local/bin/
+echo '{ "enabled": true }' > ~/.pi/agent/recall-recipes.json
+```
+
+Add `~/.pi/agent/recipe-status` to `paths` in `~/.pi/agent/read-only.json` so bash commands cannot write to it, while `recall-recipes.ts` blocks `write` and `edit` there. New or edited recipes are marked `unproven`. After checking a recalled recipe in a later session, mark it proven with `/recipe-prove` (or `find-recipes --prove <name>`), reset it with `/recipe-unprove`, or list them with `/recipes`. Any change to `SKILL.md` resets its status to `unproven` automatically, and the model cannot prove a recipe in the same session that created or edited it. To turn recipe recall off, set `"enabled": false` in `~/.pi/agent/recall-recipes.json`.
 
 ## What I learned
 
