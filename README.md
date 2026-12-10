@@ -12,6 +12,8 @@ The idea: a small model does not need a huge memory if the tools around it decid
 | `short-output.ts` | long files and command output arrive shortened; a tool search adds three tools at most | here |
 | `find-text` | finds passages in your own books and texts by meaning, on the processor, using [qmd](https://github.com/tobi/qmd) | script here, qmd MIT |
 | [pi-hermes-memory](https://github.com/chandra447/pi-hermes-memory) | lets the model save recipes of work that succeeded | MIT, installed separately |
+| `recall-notes.ts` + `find-notes` | searches your own Markdown notes by meaning and puts the closest passages in front of the model with every message; off by default | here |
+| `read-only.ts` | folders the model may read but never change | here |
 | `hide-tools.ts` | keeps that add-on's other tools out of the prompt | here |
 
 Every extension can be adjusted or switched off with a small JSON file in pi's agent folder; the settings are at the top of each file.
@@ -33,6 +35,8 @@ The second prompt was longer, so the two are not strictly like with like. What s
 **Search by meaning:** the right passage was among the first three for 9 of 10 questions over two books (875 passages), at about 1.5 seconds a search on a laptop processor.
 
 **Recipes: saving works, recall does not yet.** After solving a task the model wrote a clear, correct recipe in about two minutes. In three new sessions it saw the recipe's name and description and never opened it. The new question was also too easy to show a benefit: it was right 3 of 3 times with the recipe available and 3 of 3 without. Next step: search the recipes by meaning and put the best match in front of the model.
+
+**Your own notes: they only help when put in front of the model.** With access to the notes and an instruction to search them, the model was asked a safety question that one of them answers with a clear rule. It did not look and gave the opposite advice. With `recall-notes.ts` it quoted the rule and answered correctly. The search takes about 1.7 seconds per message. One trap: when the passages came with file names, the model went looking for those files until its time was up, so they are now shown without names.
 
 **Speed** on a 6 GB laptop card: about 31 tokens a second with 5K in memory, 15 with 27K. Ollama and llama.cpp's own server were equally fast (30.9 and 30.5 at 5K), because this version of Ollama starts the same llama.cpp server.
 
@@ -72,6 +76,21 @@ find-text --add some-book.txt
 ```
 
 The first `--add` downloads a 300M embedding model. Passages are cut to about 2,000 characters because qmd returns only the best passage of each file.
+
+**4. Your own notes** (optional, needs step 3 and [bubblewrap](https://github.com/containers/bubblewrap)). For a folder of Markdown notes, here `~/notes`:
+
+```sh
+mkdir -p -m 700 $H/notes
+echo ~/notes > $H/notes-folder
+cp bin/notes.py $H/
+printf '  notes:\n    path: %s\n    pattern: "**/*.md"\n' $H/notes >> $H/config/qmd/index.yml
+cp bin/find-notes ~/.local/bin/
+echo '{ "enabled": true, "paths": ["~/notes"] }' > ~/.pi/agent/read-only.json
+echo '{ "enabled": true }' > ~/.pi/agent/recall-notes.json
+find-notes "a question in your own words"
+```
+
+The search works on copies, and changed notes are picked up by themselves. `read-only.ts` refuses the write and edit tools in that folder and runs every bash command with the folder mounted read-only. It does not stop the model from repeating what it has read, for example in a web search; against that there is only an instruction. So keep passwords and keys out of the notes.
 
 ## What I learned
 
