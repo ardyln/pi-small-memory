@@ -1,0 +1,10 @@
+{
+  "name": "pi-small-memory",
+  "version": "0.1.0",
+  "description": "Pi set up for a 3B model with a 32K memory on a 6 GB graphics card: notes, model-free shortening, search by meaning, recipes",
+  "license": "GPL-3.0-or-later",
+  "private": true,
+  "keywords": ["pi-package", "pi-extension"],
+  "pi": { "extensions": ["./extensions"] },
+  "peerDependencies": { "@earendil-works/pi-coding-agent": "*" }
+}

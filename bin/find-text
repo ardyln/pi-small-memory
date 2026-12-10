@@ -1,0 +1,22 @@
+#!/bin/sh
+# find-text "a question or idea in your own words"   the three closest passages of your library, by meaning
+# find-text --add FILE...                            cut text files into passages and add them (pdftotext first for PDFs)
+# Uses qmd and a small embedding model on the processor, so the graphics card stays free for the chat model.
+set -e
+H=${FIND_TEXT_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/find-text}
+Q=$H/qmd/node_modules/.bin/qmd
+export XDG_CACHE_HOME="$H/cache" XDG_CONFIG_HOME="$H/config" QMD_FORCE_CPU=1 NODE_LLAMA_CPP_GPU=false
+case "$1" in
+  ''|-h|--help) sed -n '2,4p' "$0" | cut -c3-; exit 1;;
+  --add) shift
+    for f; do n=$(basename "${f%.*}" | tr -c 'A-Za-z0-9\n' '-'); rm -f "$H/library/$n"-[0-9]*.md; python3 "$H/pieces.py" "$H/library" "$f" "$n"; done
+    "$Q" update >/dev/null && "$Q" embed --timeout 0; exit;;
+esac
+q=$(printf %s "$1" | tr '\n' ' ')
+"$Q" query "vec: $q" --no-rerank -n 3 -c library --format json --full 2>/dev/null | python3 -c '
+import json, sys
+t = sys.stdin.read()
+try: R = json.loads(t[t.index("["):])
+except ValueError: R = []
+if not R: print("Nothing found. Try other words.")
+for r in R: print("=== " + r["file"].replace("qmd://", "") + "\n" + r["body"].strip() + "\n")'

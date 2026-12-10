@@ -1,0 +1,6 @@
+{
+  "defaultProvider": "ollama",
+  "defaultModel": "nanbeige-32k",
+  "defaultThinkingLevel": "low",
+  "compaction": { "reserveTokens": 6000, "keepRecentTokens": 2500 }
+}

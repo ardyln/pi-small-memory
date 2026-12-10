@@ -1,0 +1,13 @@
+{
+  "providers": {
+    "ollama": {
+      "baseUrl": "http://localhost:11434/v1",
+      "api": "openai-completions",
+      "apiKey": "ollama",
+      "compat": { "supportsDeveloperRole": false, "supportsReasoningEffort": true },
+      "models": [
+        { "id": "nanbeige-32k", "name": "Nanbeige 4.3 3B (32K)", "reasoning": true, "contextWindow": 32768, "maxTokens": 5500 }
+      ]
+    }
+  }
+}

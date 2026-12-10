@@ -1,0 +1,9 @@
+{
+  "memoryPolicyStyle": "none",
+  "reviewEnabled": false,
+  "flushOnCompact": false,
+  "flushOnShutdown": false,
+  "correctionDetection": false,
+  "failureInjectionEnabled": false,
+  "skillsEnabled": true
+}
