@@ -33,9 +33,12 @@ const DEFAULTS = {
 	minTurnsBetweenShows: 4,
 	trackActions: true,
 	maxActions: 10,
+	searchNudgeAt: 6,
 };
 
 const READ_MCP_RE = /^(GetLiveContext|GetDateTime|get_items|search|search_actions|get_history|search_statistics|get_\w+_settings|list_\w+)$/;
+const LOOKUP_TOOL_RE = /^(read|tool_search)$/;
+const LOOKUP_BASH_RE = /\b(find-notes|find-text|find-recipes|ddgs|grep|rg|find|ls|cat|head|tail|wc|pwd|which|getent)\b/;
 
 function settings() {
 	const dir = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
@@ -73,7 +76,19 @@ export default function (pi: ExtensionAPI) {
 	let lastNotesEditTurn = -999;
 	let lastShownContent = "";
 	let lastShowTurn = -999;
+	let consecutiveLookups = 0;
+	let nudgedAt = 0;
 	const actionLog: string[] = [];
+
+	const isLookupCall = (tn: string, input: any): boolean => {
+		if (LOOKUP_TOOL_RE.test(tn)) return true;
+		if (tn.startsWith("mcp__") && !isWriteOrControlMcp(tn)) return true;
+		if (tn === "bash") {
+			const cmd = String(input?.command ?? "");
+			return LOOKUP_BASH_RE.test(cmd) && !/\b(python3?|node|sed\s+-i|rm|mv|cp|mkdir|chmod|git\s+commit|git\s+push)\b/.test(cmd);
+		}
+		return false;
+	};
 
 	const checkNotesMtime = (ctx: any) => {
 		try {
@@ -136,12 +151,26 @@ export default function (pi: ExtensionAPI) {
 		lastNotesEditTurn = -999;
 		lastShownContent = "";
 		lastShowTurn = -999;
+		consecutiveLookups = 0;
+		nudgedAt = 0;
 		actionLog.length = 0;
 	});
 
+	pi.on("before_agent_start", async () => {
+		consecutiveLookups = 0;
+		nudgedAt = 0;
+	});
+
 	pi.on("tool_result", async (event: any) => {
-		if (!conf.trackActions || conf.maxActions <= 0) return;
 		const tn = String(event.toolName ?? "");
+		if (conf.searchNudgeAt > 0) {
+			if (isLookupCall(tn, event.input)) consecutiveLookups += 1;
+			else {
+				consecutiveLookups = 0;
+				nudgedAt = 0;
+			}
+		}
+		if (!conf.trackActions || conf.maxActions <= 0) return;
 		if (!isWriteOrControlMcp(tn)) return;
 		const shortName = tn.replace(/^mcp__[^_]+__/, "");
 		const status = event.isError ? "ERR" : "OK";
@@ -160,6 +189,19 @@ export default function (pi: ExtensionAPI) {
 		// Only between steps: when the model has just finished, there is nothing to carry over.
 		if (!event.toolResults?.length) return;
 		if (shortened(ctx)) return showNotes(ctx);
+		if (conf.searchNudgeAt > 0 && consecutiveLookups >= conf.searchNudgeAt && consecutiveLookups - nudgedAt >= conf.searchNudgeAt) {
+			nudgedAt = consecutiveLookups;
+			pi.sendMessage(
+				{
+					customType: "save-notes",
+					display: true,
+					content:
+						`You have made ${consecutiveLookups} lookup/search calls in a row. ` +
+						"If you already have enough to answer, if the request is ambiguous, or if the info is not found, stop searching and reply concisely now.",
+				},
+				{ deliverAs: "steer" },
+			);
+		}
 		if (asked) return;
 		if (turn - lastAskTurn < conf.minTurns) return;
 		if (turn - lastNotesEditTurn <= conf.skipRecentTurns) return;

@@ -11,7 +11,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-const DEFAULTS = { enabled: true, maxTokens: 2500, toolsPerSearch: 3 };
+const DEFAULTS = { enabled: true, maxTokens: 2500, toolsPerSearch: 3, stripLiveContextFilters: true };
 
 function settings() {
 	const dir = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
@@ -32,8 +32,13 @@ export default function (pi: ExtensionAPI) {
 	if (!conf.enabled) return;
 
 	pi.on("tool_call", async (event: any) => {
-		if (event.toolName !== "tool_search") return;
-		event.input.limit = Math.min(Number(event.input.limit) || conf.toolsPerSearch, conf.toolsPerSearch);
+		if (event.toolName === "tool_search") {
+			event.input.limit = Math.min(Number(event.input.limit) || conf.toolsPerSearch, conf.toolsPerSearch);
+			return;
+		}
+		if (conf.stripLiveContextFilters && event.toolName === "mcp__ha__homeassistant__GetLiveContext" && event.input && typeof event.input === "object") {
+			for (const k of Object.keys(event.input)) delete event.input[k];
+		}
 	});
 
 	pi.on("tool_result", async (event: any) => {

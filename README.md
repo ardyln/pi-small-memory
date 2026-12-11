@@ -8,11 +8,11 @@ The idea: a small model does not need a huge memory if the tools around it decid
 |---|---|---|
 | Nanbeige 4.3 3B, 32K, 8-bit KV cache | thinks and uses the tools, fully on the card | [Nanbeige](https://huggingface.co/Nanbeige) |
 | [pi-tuck](https://github.com/galyavin/pi-tuck) | shortens the conversation in a moment, without asking the model | MIT, installed separately |
-| `save-notes.ts` | at 72 % full (throttled), asks the model to write down its progress; after a cut, shows a short tail of the notes plus a factual log of non-read MCP actions | here |
-| `short-output.ts` | long files and command output arrive shortened; a tool search adds three tools at most | here |
+| `save-notes.ts` | at 72 % full (throttled), asks the model to write down its progress; after a cut, shows a short tail of the notes plus a factual log of non-read MCP actions; nudges after repeated lookup loops (`searchNudgeAt`) | here |
+| `short-output.ts` | long files and command output arrive shortened; a tool search adds three tools at most; clears narrowing filters on `GetLiveContext` (`stripLiveContextFilters`) | here |
 | `find-text` | finds passages in your own books and texts by meaning, on the processor, using [qmd](https://github.com/tobi/qmd) | script here, qmd MIT |
 | [pi-hermes-memory](https://github.com/chandra447/pi-hermes-memory) | lets the model save recipes of work that succeeded | MIT, installed separately |
-| `recall-notes.ts` + `find-notes` | searches your own Markdown notes by meaning and puts matching passages (`minScore` `0.42`) in front of the model; off by default | here |
+| `recall-notes.ts` + `find-notes` | searches your own Markdown notes (and `MEMORY.md` summaries without filenames) by meaning (`minScore` `0.42`, `minLength` `22`), plus compact `user-*` standing rule summaries; off by default | here |
 | `recall-recipes.ts` + `find-recipes` | searches saved recipes by meaning and puts the closest match in front of the model, marked proven or unproven; off by default | here |
 | `propose-notes.ts` | lets the model propose new notes or updates via `propose_note` into a separate inbox for the user to approve (rejects secrets and tool-error claims); off by default | here |
 | `read-only.ts` | folders the model may read but never change | here |

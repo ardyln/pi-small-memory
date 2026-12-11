@@ -8,11 +8,14 @@ except (OSError, ValueError): old = {}
 new = {}
 for f in sorted(glob.glob(src + '/*.md')):
     n = os.path.basename(f)[:-3]
-    if n == 'MEMORY': continue                       # an index of the other notes
     t = open(f, errors='replace').read(); new[n] = hashlib.sha256(t.encode()).hexdigest()
     if old.get(n) == new[n]: continue
     m = re.match(r'---\n(.*?)\n---\n', t, re.S); d = re.search(r'^description:\s*(.+)', m[1], re.M) if m else None
-    body = t[m.end():] if m else t; body = re.sub(r'\n(?=- |#|\*\*)', '\n\n', body)      # a list item is a paragraph of its own
+    body = t[m.end():] if m else t
+    if n == 'MEMORY':
+        # Index distilled 1-line project summaries without markdown filenames so the model never hunts paths.
+        body = re.sub(r'\[([^\]]+)\]\([^)]+\.md\)', r'\1', body)
+    body = re.sub(r'\n(?=- |#|\*\*)', '\n\n', body)      # a list item is a paragraph of its own
     for x in glob.glob(f'{glob.escape(out)}/{glob.escape(n)}-[0-9][0-9][0-9].md'): os.remove(x)
     for i, p in enumerate(cut(body), 1): open(f'{out}/{n}-{i:03}.md', 'w').write(f'{n}: {d[1].strip()[:200] if d else ""}\n\n{p}\n')
 for n in set(old) - set(new):
