@@ -5,7 +5,8 @@
  * been proven by a real check in a later session.
  *
  * Settings: recall-recipes.json in pi's agent folder. Off until that file says so, e.g.
- *   { "enabled": true, "midRun": true, "minScore": 0.4, "maxChars": 3500, "minLength": 12, "timeoutMs": 15000 }
+ *   { "enabled": true, "midRun": true, "minScore": 0.4, "maxChars": 3500, "minLength": 12,
+ *     "timeoutMs": 15000, "maxShowsPerSlug": 2, "minTurnsBetweenSameSlug": 8 }
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -25,6 +26,8 @@ const DEFAULTS = {
 	skillsDir: "",
 	statusDir: "",
 	requireLaterSession: true,
+	maxShowsPerSlug: 2,
+	minTurnsBetweenSameSlug: 8,
 };
 
 interface StatusEntry {
@@ -82,7 +85,25 @@ export default function (pi: ExtensionAPI) {
 
 	let lastRecalledSlug: string | null = null;
 	const shownSlugs = new Set<string>();
+	const showCounts = new Map<string, number>();
+	const lastShowTurn = new Map<string, number>();
+	let turn = 0;
 	let seenCompaction: string | undefined;
+
+	const canShowSlug = (slug: string): boolean => {
+		if (shownSlugs.has(slug)) return false;
+		if (conf.maxShowsPerSlug > 0 && (showCounts.get(slug) ?? 0) >= conf.maxShowsPerSlug) return false;
+		const prev = lastShowTurn.get(slug);
+		if (conf.minTurnsBetweenSameSlug > 0 && prev !== undefined && turn - prev < conf.minTurnsBetweenSameSlug) return false;
+		return true;
+	};
+
+	const recordShow = (slug: string) => {
+		lastRecalledSlug = slug;
+		shownSlugs.add(slug);
+		showCounts.set(slug, (showCounts.get(slug) ?? 0) + 1);
+		lastShowTurn.set(slug, turn);
+	};
 
 	const loadStatus = (): Record<string, StatusEntry> => {
 		try {
@@ -192,6 +213,9 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_start", async (_event, ctx) => {
 		lastRecalledSlug = null;
 		shownSlugs.clear();
+		showCounts.clear();
+		lastShowTurn.clear();
+		turn = 0;
 		shortened(ctx);
 	});
 
@@ -260,10 +284,9 @@ export default function (pi: ExtensionAPI) {
 		if (!listRecipeSlugs().length) return;
 
 		const match = await searchRecipe(prompt, ctx);
-		if (!match) return;
+		if (!match || !canShowSlug(match.slug)) return;
 
-		lastRecalledSlug = match.slug;
-		shownSlugs.add(match.slug);
+		recordShow(match.slug);
 
 		return {
 			message: {
@@ -276,10 +299,11 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("turn_end", async (event: any, ctx) => {
+		turn += 1;
 		if (!conf.midRun || !event.toolResults?.length) return;
 		if (shortened(ctx)) shownSlugs.clear();
 		const slugs = listRecipeSlugs();
-		if (!slugs.length || slugs.every((s) => shownSlugs.has(s))) return;
+		if (!slugs.length || slugs.every((s) => !canShowSlug(s))) return;
 
 		const parts = Array.isArray(event.message?.content) ? event.message.content : [];
 		const txt = parts
@@ -309,10 +333,9 @@ export default function (pi: ExtensionAPI) {
 		if (q.length < conf.minLength) return;
 
 		const match = await searchRecipe(q, ctx);
-		if (!match || shownSlugs.has(match.slug)) return;
+		if (!match || !canShowSlug(match.slug)) return;
 
-		lastRecalledSlug = match.slug;
-		shownSlugs.add(match.slug);
+		recordShow(match.slug);
 		pi.sendMessage(
 			{
 				customType: "recall-recipes",

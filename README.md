@@ -8,13 +8,13 @@ The idea: a small model does not need a huge memory if the tools around it decid
 |---|---|---|
 | Nanbeige 4.3 3B, 32K, 8-bit KV cache | thinks and uses the tools, fully on the card | [Nanbeige](https://huggingface.co/Nanbeige) |
 | [pi-tuck](https://github.com/galyavin/pi-tuck) | shortens the conversation in a moment, without asking the model | MIT, installed separately |
-| `save-notes.ts` | at 65 % full, asks the model to write down its progress; shows the notes again after a cut | here |
+| `save-notes.ts` | at 72 % full (throttled), asks the model to write down its progress; after a cut, shows a short tail of the notes plus a factual log of non-read MCP actions | here |
 | `short-output.ts` | long files and command output arrive shortened; a tool search adds three tools at most | here |
 | `find-text` | finds passages in your own books and texts by meaning, on the processor, using [qmd](https://github.com/tobi/qmd) | script here, qmd MIT |
 | [pi-hermes-memory](https://github.com/chandra447/pi-hermes-memory) | lets the model save recipes of work that succeeded | MIT, installed separately |
 | `recall-notes.ts` + `find-notes` | searches your own Markdown notes by meaning and puts matching passages (`minScore` `0.42`) in front of the model; off by default | here |
 | `recall-recipes.ts` + `find-recipes` | searches saved recipes by meaning and puts the closest match in front of the model, marked proven or unproven; off by default | here |
-| `propose-notes.ts` | lets the model propose new notes or updates via `propose_note` into a separate inbox for the user to approve; off by default | here |
+| `propose-notes.ts` | lets the model propose new notes or updates via `propose_note` into a separate inbox for the user to approve (rejects secrets and tool-error claims); off by default | here |
 | `read-only.ts` | folders the model may read but never change | here |
 | `hide-tools.ts` | keeps that add-on's other tools out of the prompt | here |
 
@@ -94,7 +94,7 @@ find-notes "a question in your own words"
 
 The search works on copies, and changed notes are picked up by themselves. Only passages meeting `minScore` (default `0.42`; set `"minScore": 0` to disable filtering or `"enabled": false` to turn recall off in `~/.pi/agent/recall-notes.json`) are injected. `read-only.ts` refuses the write and edit tools in that folder and runs every bash command with the folder mounted read-only. It does not stop the model from repeating what it has read, for example in a web search; against that there is only an instruction. So keep passwords and keys out of the notes.
 
-If you want the model to suggest additions without touching your real notes, enable `propose-notes.ts` (`echo '{ "enabled": true, "inboxDir": "~/.pi/agent/proposed-notes", "notesDir": "~/notes" }' > ~/.pi/agent/propose-notes.json`). The model gets `propose_note`, which writes only into `inboxDir` (and rejects obvious secrets/tokens) while `read-only.ts` keeps `notesDir` read-only. Review pending items with `/proposals` and `/proposal-show <id>`, accept into `notesDir` with `/proposal-accept <id>` (appending updates rather than overwriting), or discard with `/proposal-reject <id>`. Set `"enabled": false` in `~/.pi/agent/propose-notes.json` to turn it off.
+If you want the model to suggest additions without touching your real notes, enable `propose-notes.ts` (`echo '{ "enabled": true, "inboxDir": "~/.pi/agent/proposed-notes", "notesDir": "~/notes" }' > ~/.pi/agent/propose-notes.json`). The model gets `propose_note`, which writes only into `inboxDir` (and rejects obvious secrets/tokens as well as tool-error or test-harness refusal claims; set `"rejectToolErrors": false` to disable the tool-error check) while `read-only.ts` keeps `notesDir` read-only. Review pending items with `/proposals` and `/proposal-show <id>`, accept into `notesDir` with `/proposal-accept <id>` (appending updates rather than overwriting), or discard with `/proposal-reject <id>`. Set `"enabled": false` in `~/.pi/agent/propose-notes.json` to turn it off.
 
 **5. Saved recipes** (optional, needs step 3 and [bubblewrap](https://github.com/containers/bubblewrap)). Indexes `pi-hermes-memory` recipes (`SKILL.md`) and injects the single closest match when similar enough:
 
@@ -109,7 +109,7 @@ cp bin/find-recipes ~/.local/bin/
 echo '{ "enabled": true }' > ~/.pi/agent/recall-recipes.json
 ```
 
-Add `~/.pi/agent/recipe-status` to `paths` in `~/.pi/agent/read-only.json` so bash commands cannot write to it, while `recall-recipes.ts` blocks `write` and `edit` there. During multi-step tasks, `recall-recipes.ts` also checks each completed step (`"midRun": false` in `~/.pi/agent/recall-recipes.json` turns that off) and only shows a recipe once until compaction. New or edited recipes are marked `unproven`. After checking a recalled recipe in a later session, mark it proven with `/recipe-prove` (or `find-recipes --prove <name>`), reset it with `/recipe-unprove`, or list them with `/recipes`. Any change to `SKILL.md` resets its status to `unproven` automatically, and the model cannot prove a recipe in the same session that created or edited it. To turn recipe recall off, set `"enabled": false` in `~/.pi/agent/recall-recipes.json`.
+Add `~/.pi/agent/recipe-status` to `paths` in `~/.pi/agent/read-only.json` so bash commands cannot write to it, while `recall-recipes.ts` blocks `write` and `edit` there. During multi-step tasks, `recall-recipes.ts` also checks each completed step (`"midRun": false` in `~/.pi/agent/recall-recipes.json` turns that off), caps repeated recalls per recipe (`"maxShowsPerSlug": 2`, `"minTurnsBetweenSameSlug": 8`; set `0` to disable either cap), and only shows a recipe once until compaction. New or edited recipes are marked `unproven`. After checking a recalled recipe in a later session, mark it proven with `/recipe-prove` (or `find-recipes --prove <name>`), reset it with `/recipe-unprove`, or list them with `/recipes`. Any change to `SKILL.md` resets its status to `unproven` automatically, and the model cannot prove a recipe in the same session that created or edited it. To turn recipe recall off, set `"enabled": false` in `~/.pi/agent/recall-recipes.json`.
 
 ## What I learned
 

@@ -3,7 +3,7 @@
  * without ever granting write access to the user's real notes folder.
  *
  * Settings: propose-notes.json in pi's agent folder. Off until that file says so, e.g.
- *   { "enabled": true, "inboxDir": "~/.pi/agent/proposed-notes", "notesDir": "~/.claude/projects/-home-ardy/memory" }
+ *   { "enabled": true, "inboxDir": "~/.pi/agent/proposed-notes", "notesDir": "~/.claude/projects/-home-ardy/memory", "rejectToolErrors": true }
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -18,6 +18,7 @@ const DEFAULTS = {
 	notesDir: "",
 	maxBodyChars: 4000,
 	maxPending: 50,
+	rejectToolErrors: true,
 };
 
 type ProposalKind = "new" | "update";
@@ -69,6 +70,20 @@ function looksLikeSecret(text: string): boolean {
 		) ||
 		/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(text) ||
 		/\bBearer\s+[A-Za-z0-9._~+/-]{20,}/i.test(text)
+	);
+}
+
+/** Reject proposals that record a tool error, refused call, or test-harness limit as a durable fact. */
+export function looksLikeToolError(text: string): boolean {
+	return (
+		/not allowed in this test/i.test(text) ||
+		/error calling tool/i.test(text) ||
+		/no such device in this home/i.test(text) ||
+		/no entities matched the name/i.test(text) ||
+		/not a valid option,\s*did you mean/i.test(text) ||
+		/test\s+harness\s+(blocks?|refus|reject|prevent)/i.test(text) ||
+		/\b(action|command|call|tool|removal)\s+(was\s+)?(refused|rejected|blocked|failed)\b/i.test(text) ||
+		/\b(HassList\w+|call_action|tool_search|shopping_list\.\w+|todo\.\w+)\b[^\n]{0,120}\b(return|fail|error|block|refus|reject)/i.test(text)
 	);
 }
 
@@ -222,6 +237,7 @@ export default function (pi: ExtensionAPI) {
 			"Use propose_note when you learn a durable fact, preference, device quirk, or correction worth keeping in the user's notes.",
 			"Never try to write or edit the notes folder directly; propose_note puts suggestions in a separate inbox for the user to approve.",
 			"Never include passwords, API keys, tokens, or private credentials in a proposal.",
+			"Never save a tool error, refused call, test-harness limit, or failed command as a fact about the home or its devices.",
 		],
 		parameters: PROPOSE_PARAMS,
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
@@ -243,6 +259,11 @@ export default function (pi: ExtensionAPI) {
 			}
 			if (looksLikeSecret(`${summary}\n${reason}\n${body}`)) {
 				return errorResult("Refused: proposed note appears to contain a secret, token, or private key.");
+			}
+			if (conf.rejectToolErrors && looksLikeToolError(`${summary}\n${reason}\n${body}`)) {
+				return errorResult(
+					"Refused: proposed note describes a tool error, refused call, or test-harness limit rather than a verified fact. Only propose durable facts confirmed directly or by the user.",
+				);
 			}
 			if (listProposals().length >= conf.maxPending) {
 				return errorResult("The proposal inbox is full; wait for the user to review pending proposals.");
