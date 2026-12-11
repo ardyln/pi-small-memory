@@ -1,10 +1,11 @@
 /**
  * pi extension: a small model rarely opens saved recipes on its own. Before it starts on a message,
- * this searches saved recipes (SKILL.md) by meaning (bin/find-recipes) and puts the single closest match
- * in front of it, along with whether it has been proven by a real check in a later session.
+ * and after completed tool turns during multi-step runs (midRun), this searches saved recipes (SKILL.md)
+ * by meaning (bin/find-recipes) and puts the single closest match in front of it, along with whether it has
+ * been proven by a real check in a later session.
  *
  * Settings: recall-recipes.json in pi's agent folder. Off until that file says so, e.g.
- *   { "enabled": true, "minScore": 0.4, "maxChars": 3500, "minLength": 12, "timeoutMs": 15000 }
+ *   { "enabled": true, "midRun": true, "minScore": 0.4, "maxChars": 3500, "minLength": 12, "timeoutMs": 15000 }
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -16,6 +17,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const DEFAULTS = {
 	enabled: false,
+	midRun: true,
 	minScore: 0.4,
 	maxChars: 3500,
 	minLength: 12,
@@ -79,6 +81,8 @@ export default function (pi: ExtensionAPI) {
 	const statusFile = join(statusDir, "status.json");
 
 	let lastRecalledSlug: string | null = null;
+	const shownSlugs = new Set<string>();
+	let seenCompaction: string | undefined;
 
 	const loadStatus = (): Record<string, StatusEntry> => {
 		try {
@@ -120,21 +124,79 @@ export default function (pi: ExtensionAPI) {
 		}
 	};
 
-	const hasAnyRecipes = (): boolean => {
+	const listRecipeSlugs = (): string[] => {
 		try {
-			for (const entry of readdirSync(skillsDir, { withFileTypes: true })) {
-				if ((entry.isDirectory() || entry.isSymbolicLink()) && existsSync(join(skillsDir, entry.name, "SKILL.md"))) {
-					return true;
-				}
-			}
+			return readdirSync(skillsDir, { withFileTypes: true })
+				.filter((e) => (e.isDirectory() || e.isSymbolicLink()) && existsSync(join(skillsDir, e.name, "SKILL.md")))
+				.map((e) => e.name)
+				.sort();
 		} catch {
-			return false;
+			return [];
 		}
-		return false;
 	};
 
-	pi.on("session_start", async () => {
+	const shortened = (ctx: any): boolean => {
+		const last = ctx.sessionManager.getBranch().findLast((e: any) => e.type === "compaction");
+		if (!last || last.id === seenCompaction) return false;
+		seenCompaction = last.id;
+		return true;
+	};
+
+	interface RecipeMatch {
+		slug: string;
+		score?: number;
+		status: "proven" | "unproven";
+		text: string;
+	}
+
+	const searchRecipe = async (query: string, ctx: any): Promise<RecipeMatch | null> => {
+		const found = await pi.exec(
+			findRecipesBin,
+			["--now", "--json", "--min-score", String(conf.minScore), "--dir", skillsDir, "--status-dir", statusDir, "--", query.slice(0, 600)],
+			{ timeout: conf.timeoutMs },
+		);
+		if (found.code !== 0) {
+			if (ctx.hasUI) ctx.ui.notify("The recipes could not be searched.", "warning");
+			return null;
+		}
+		let match: { slug?: string; score?: number; status?: string; text?: string } | null = null;
+		try {
+			match = JSON.parse(found.stdout.trim() || "null");
+		} catch {
+			return null;
+		}
+		if (!match || typeof match.text !== "string" || !match.text.trim() || typeof match.slug !== "string") return null;
+		return {
+			slug: match.slug,
+			score: match.score,
+			status: match.status === "proven" ? "proven" : "unproven",
+			text: match.text,
+		};
+	};
+
+	const formatRecallContent = (match: RecipeMatch): string => {
+		const whole = (t: string) => {
+			if (t.length <= conf.maxChars) return t;
+			const cut = t.slice(0, conf.maxChars);
+			const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("\n"));
+			return cut.slice(0, end > conf.maxChars / 2 ? end + 1 : undefined).trim();
+		};
+		const body = whole(match.text.trim());
+		const header =
+			match.status === "proven"
+				? "A saved recipe matches this task (status: proven — confirmed by a real check in an earlier session). Follow its steps and watch out for its pitfalls, and still verify your final result. This is the complete recipe; there is no file to open."
+				: "A saved recipe matches this task (status: unproven — not yet confirmed by a real check in a later session). Use it as a starting point, but check every step yourself and verify your final result; do not assume it is right. This is the complete recipe; there is no file to open.";
+		return `${header}\n\n${body}`;
+	};
+
+	pi.on("session_start", async (_event, ctx) => {
 		lastRecalledSlug = null;
+		shownSlugs.clear();
+		shortened(ctx);
+	});
+
+	pi.on("session_compact", async (_event, ctx) => {
+		if (shortened(ctx)) shownSlugs.clear();
 	});
 
 	pi.on("tool_call", async (event: any, ctx) => {
@@ -192,51 +254,74 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("before_agent_start", async (event: any, ctx) => {
+		shownSlugs.clear();
 		const prompt = String(event.prompt ?? "").trim();
 		if (prompt.length < conf.minLength) return;
-		if (!hasAnyRecipes()) return;
+		if (!listRecipeSlugs().length) return;
 
-		const found = await pi.exec(
-			findRecipesBin,
-			["--now", "--json", "--min-score", String(conf.minScore), "--dir", skillsDir, "--status-dir", statusDir, "--", prompt.slice(0, 600)],
-			{ timeout: conf.timeoutMs },
-		);
-		if (found.code !== 0) {
-			if (ctx.hasUI) ctx.ui.notify("The recipes could not be searched.", "warning");
-			return;
-		}
-
-		let match: { slug?: string; score?: number; status?: string; text?: string } | null = null;
-		try {
-			match = JSON.parse(found.stdout.trim() || "null");
-		} catch {
-			return;
-		}
-		if (!match || typeof match.text !== "string" || !match.text.trim() || typeof match.slug !== "string") return;
+		const match = await searchRecipe(prompt, ctx);
+		if (!match) return;
 
 		lastRecalledSlug = match.slug;
-
-		const whole = (t: string) => {
-			if (t.length <= conf.maxChars) return t;
-			const cut = t.slice(0, conf.maxChars);
-			const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("\n"));
-			return cut.slice(0, end > conf.maxChars / 2 ? end + 1 : undefined).trim();
-		};
-		const body = whole(match.text.trim());
-		const status = match.status === "proven" ? "proven" : "unproven";
-		const header =
-			status === "proven"
-				? "A saved recipe matches this task (status: proven — confirmed by a real check in an earlier session). Follow its steps and watch out for its pitfalls, and still verify your final result. This is the complete recipe; there is no file to open."
-				: "A saved recipe matches this task (status: unproven — not yet confirmed by a real check in a later session). Use it as a starting point, but check every step yourself and verify your final result; do not assume it is right. This is the complete recipe; there is no file to open.";
+		shownSlugs.add(match.slug);
 
 		return {
 			message: {
 				customType: "recall-recipes",
 				display: true,
-				content: `${header}\n\n${body}`,
-				details: { slug: match.slug, score: match.score, status },
+				content: formatRecallContent(match),
+				details: { slug: match.slug, score: match.score, status: match.status },
 			},
 		};
+	});
+
+	pi.on("turn_end", async (event: any, ctx) => {
+		if (!conf.midRun || !event.toolResults?.length) return;
+		if (shortened(ctx)) shownSlugs.clear();
+		const slugs = listRecipeSlugs();
+		if (!slugs.length || slugs.every((s) => shownSlugs.has(s))) return;
+
+		const parts = Array.isArray(event.message?.content) ? event.message.content : [];
+		const txt = parts
+			.filter((p: any) => p?.type === "text" && typeof p.text === "string")
+			.map((p: any) => p.text)
+			.join(" ")
+			.trim();
+		const thk = parts
+			.filter((p: any) => p?.type === "thinking" && typeof p.thinking === "string")
+			.map((p: any) => p.thinking)
+			.join(" ")
+			.trim();
+		const res = (event.toolResults || [])
+			.filter((tr: any) => !tr?.isError)
+			.map((tr: any) =>
+				(tr.content || [])
+					.filter((c: any) => c?.type === "text" && typeof c.text === "string")
+					.map((c: any) => c.text)
+					.join(" ")
+					.trim()
+					.slice(0, 300),
+			)
+			.filter(Boolean)
+			.join(" ")
+			.trim();
+		const q = [txt.slice(0, 200), thk.slice(0, 200), res.slice(0, 300)].filter(Boolean).join(" ").trim().slice(0, 600);
+		if (q.length < conf.minLength) return;
+
+		const match = await searchRecipe(q, ctx);
+		if (!match || shownSlugs.has(match.slug)) return;
+
+		lastRecalledSlug = match.slug;
+		shownSlugs.add(match.slug);
+		pi.sendMessage(
+			{
+				customType: "recall-recipes",
+				display: true,
+				content: formatRecallContent(match),
+				details: { slug: match.slug, score: match.score, status: match.status, midRun: true },
+			},
+			{ deliverAs: "steer" },
+		);
 	});
 
 	pi.registerCommand("recipe-prove", {

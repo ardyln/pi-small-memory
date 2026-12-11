@@ -106,7 +106,7 @@ cp bin/find-recipes ~/.local/bin/
 echo '{ "enabled": true }' > ~/.pi/agent/recall-recipes.json
 ```
 
-Add `~/.pi/agent/recipe-status` to `paths` in `~/.pi/agent/read-only.json` so bash commands cannot write to it, while `recall-recipes.ts` blocks `write` and `edit` there. New or edited recipes are marked `unproven`. After checking a recalled recipe in a later session, mark it proven with `/recipe-prove` (or `find-recipes --prove <name>`), reset it with `/recipe-unprove`, or list them with `/recipes`. Any change to `SKILL.md` resets its status to `unproven` automatically, and the model cannot prove a recipe in the same session that created or edited it. To turn recipe recall off, set `"enabled": false` in `~/.pi/agent/recall-recipes.json`.
+Add `~/.pi/agent/recipe-status` to `paths` in `~/.pi/agent/read-only.json` so bash commands cannot write to it, while `recall-recipes.ts` blocks `write` and `edit` there. During multi-step tasks, `recall-recipes.ts` also checks each completed step (`"midRun": false` in `~/.pi/agent/recall-recipes.json` turns that off) and only shows a recipe once until compaction. New or edited recipes are marked `unproven`. After checking a recalled recipe in a later session, mark it proven with `/recipe-prove` (or `find-recipes --prove <name>`), reset it with `/recipe-unprove`, or list them with `/recipes`. Any change to `SKILL.md` resets its status to `unproven` automatically, and the model cannot prove a recipe in the same session that created or edited it. To turn recipe recall off, set `"enabled": false` in `~/.pi/agent/recall-recipes.json`.
 
 ## What I learned
 
