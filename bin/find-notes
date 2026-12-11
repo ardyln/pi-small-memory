@@ -1,14 +1,27 @@
 #!/bin/sh
-# find-notes "a question in your own words"   the three closest passages of your own notes (Markdown files), by meaning
+# find-notes "a question in your own words"   up to three closest passages of your own notes (Markdown files), by meaning
 # find-notes --now "..."                         answers from the present index and brings it up to date afterwards
+# find-notes --min-score 0.42 "..."              minimum cosine similarity (default 0.42; 0 turns off filtering)
 # The notes folder is named in $FIND_TEXT_HOME/notes-folder. Only copies are searched; the notes are never changed.
 set -e
 H=${FIND_TEXT_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/find-text}
 Q=$H/qmd/node_modules/.bin/qmd
 N=$(cat "$H/notes-folder")
 export XDG_CACHE_HOME="$H/cache" XDG_CONFIG_HOME="$H/config" QMD_FORCE_CPU=1 NODE_LLAMA_CPP_GPU=false
-if [ "$1" = --now ]; then now=1; shift; fi
-[ -n "$1" ] || { sed -n '2,4p' "$0" | cut -c3-; exit 1; }
+now=
+min_score=0.42
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -h|--help) sed -n '2,5p' "$0" | cut -c3-; exit 0 ;;
+    --now) now=1; shift ;;
+    --min-score) [ "$#" -ge 2 ] || { echo "Missing value for --min-score" >&2; exit 1; }; min_score=$2; shift 2 ;;
+    --min-score=*) min_score=${1#--min-score=}; shift ;;
+    --) shift; break ;;
+    -*) echo "Unknown option: $1" >&2; exit 1 ;;
+    *) break ;;
+  esac
+done
+[ -n "$1" ] || { sed -n '2,5p' "$0" | cut -c3-; exit 1; }
 refresh() {
   mkdir -p "$H/notes"
   exec 9>"$H/notes.lock"; flock 9
@@ -27,13 +40,15 @@ refresh() {
 [ -n "$now" ] || refresh
 q=$(python3 -c 'import re, sys; q = re.sub(r"[\r\n]+", " ", sys.argv[1]).replace("\"", " "); print(" ".join(re.sub(r"(^|\s)-+(?=\w)", r"\1", q).split()))' "$1")
 if [ -n "$q" ]; then
-  "$Q" query "vec: $q" --no-rerank -n 3 -c notes --format json --full 2>/dev/null | python3 -c '
+  "$Q" query "vec: $q" --no-rerank --explain -n 3 -c notes --format json --full 2>/dev/null | python3 -c '
 import json, sys
+min_score = float(sys.argv[1])
 t = sys.stdin.read()
 try: R = json.loads(t[t.index("["):])
 except ValueError: R = []
+R = [r for r in R if float(((r.get("explain") or {}).get("vectorScores") or [0])[0]) >= min_score]
 if not R: print("Nothing found. Try other words.")
-for r in R: print("=== " + r["file"].replace("qmd://", "") + "\n" + r["body"].strip() + "\n")'
+for r in R: print("=== " + r["file"].replace("qmd://", "") + "\n" + r["body"].strip() + "\n")' "$min_score"
 else
   echo "Nothing found. Try other words."
 fi

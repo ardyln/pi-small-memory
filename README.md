@@ -12,7 +12,7 @@ The idea: a small model does not need a huge memory if the tools around it decid
 | `short-output.ts` | long files and command output arrive shortened; a tool search adds three tools at most | here |
 | `find-text` | finds passages in your own books and texts by meaning, on the processor, using [qmd](https://github.com/tobi/qmd) | script here, qmd MIT |
 | [pi-hermes-memory](https://github.com/chandra447/pi-hermes-memory) | lets the model save recipes of work that succeeded | MIT, installed separately |
-| `recall-notes.ts` + `find-notes` | searches your own Markdown notes by meaning and puts the closest passages in front of the model with every message; off by default | here |
+| `recall-notes.ts` + `find-notes` | searches your own Markdown notes by meaning and puts matching passages (`minScore` `0.42`) in front of the model; off by default | here |
 | `recall-recipes.ts` + `find-recipes` | searches saved recipes by meaning and puts the closest match in front of the model, marked proven or unproven; off by default | here |
 | `read-only.ts` | folders the model may read but never change | here |
 | `hide-tools.ts` | keeps that add-on's other tools out of the prompt | here |
@@ -91,7 +91,7 @@ echo '{ "enabled": true }' > ~/.pi/agent/recall-notes.json
 find-notes "a question in your own words"
 ```
 
-The search works on copies, and changed notes are picked up by themselves. `read-only.ts` refuses the write and edit tools in that folder and runs every bash command with the folder mounted read-only. It does not stop the model from repeating what it has read, for example in a web search; against that there is only an instruction. So keep passwords and keys out of the notes.
+The search works on copies, and changed notes are picked up by themselves. Only passages meeting `minScore` (default `0.42`; set `"minScore": 0` to disable filtering or `"enabled": false` to turn recall off in `~/.pi/agent/recall-notes.json`) are injected. `read-only.ts` refuses the write and edit tools in that folder and runs every bash command with the folder mounted read-only. It does not stop the model from repeating what it has read, for example in a web search; against that there is only an instruction. So keep passwords and keys out of the notes.
 
 **5. Saved recipes** (optional, needs step 3 and [bubblewrap](https://github.com/containers/bubblewrap)). Indexes `pi-hermes-memory` recipes (`SKILL.md`) and injects the single closest match when similar enough:
 

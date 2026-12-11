@@ -3,14 +3,14 @@
  * this searches your notes by meaning (bin/find-notes) and puts the closest passages in front of it.
  *
  * Settings: recall-notes.json in pi's agent folder. Off until that file says so, e.g.
- *   { "enabled": true, "passages": 3, "maxChars": 1100, "minLength": 12, "timeoutMs": 15000 }
+ *   { "enabled": true, "passages": 3, "minScore": 0.42, "maxChars": 1100, "minLength": 12, "timeoutMs": 15000 }
  */
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-const DEFAULTS = { enabled: false, passages: 3, maxChars: 1100, minLength: 12, timeoutMs: 15000 };
+const DEFAULTS = { enabled: false, passages: 3, minScore: 0.42, maxChars: 1100, minLength: 12, timeoutMs: 15000 };
 
 export default function (pi: ExtensionAPI) {
 	let conf = DEFAULTS;
@@ -25,7 +25,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("before_agent_start", async (event: any, ctx) => {
 		const prompt = String(event.prompt ?? "").trim();
 		if (prompt.length < conf.minLength) return; // "yes", "go on"
-		const found = await pi.exec(join(homedir(), ".local", "bin", "find-notes"), ["--now", prompt.slice(0, 600)], { timeout: conf.timeoutMs });
+		const found = await pi.exec(join(homedir(), ".local", "bin", "find-notes"), ["--now", "--min-score", String(conf.minScore), "--", prompt.slice(0, 600)], { timeout: conf.timeoutMs });
 		const parts = found.code === 0 ? found.stdout.split(/^=== /m).filter((p) => p.trim() && !p.startsWith("Nothing found")) : [];
 		if (!parts.length) {
 			if (found.code !== 0 && ctx.hasUI) ctx.ui.notify("The notes could not be searched.", "warning");
