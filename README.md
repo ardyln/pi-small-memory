@@ -16,6 +16,7 @@ The idea: a small model does not need a huge memory if the tools around it decid
 | `recall-recipes.ts` + `find-recipes` | searches saved recipes by meaning and puts the closest match in front of the model, marked proven or unproven; off by default | here |
 | `propose-notes.ts` | lets the model propose new notes or updates via `propose_note` into a separate inbox for the user to approve (rejects secrets and tool-error claims); off by default | here |
 | `read-only.ts` | folders the model may read but never change | here |
+| `safety-gate.ts` | blocks risky MCP calls (heaters, boilers, climate, HA restarts) and credential-file reads under the tools; off by default | here |
 | `hide-tools.ts` | keeps that add-on's other tools out of the prompt | here |
 
 Every extension can be adjusted or switched off with a small JSON file in pi's agent folder; the settings are at the top of each file.

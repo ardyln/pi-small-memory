@@ -3,14 +3,14 @@
  * this searches your notes by meaning (bin/find-notes) and puts the closest passages in front of it.
  *
  * Settings: recall-notes.json in pi's agent folder. Off until that file says so, e.g.
- *   { "enabled": true, "passages": 3, "minScore": 0.42, "maxChars": 1100, "minLength": 12, "timeoutMs": 15000 }
+ *   { "enabled": true, "passages": 3, "minScore": 0.42, "maxChars": 1100, "minLength": 22, "timeoutMs": 15000 }
  */
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-const DEFAULTS = { enabled: false, passages: 3, minScore: 0.42, maxChars: 1100, minLength: 12, timeoutMs: 15000 };
+const DEFAULTS = { enabled: false, passages: 3, minScore: 0.42, maxChars: 1100, minLength: 22, timeoutMs: 15000 };
 
 export default function (pi: ExtensionAPI) {
 	let conf = DEFAULTS;
