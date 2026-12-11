@@ -12,8 +12,8 @@ The idea: a small model does not need a huge memory if the tools around it decid
 | `short-output.ts` | long files and command output arrive shortened; a tool search adds three tools at most; clears narrowing filters on `GetLiveContext` (`stripLiveContextFilters`) | here |
 | `find-text` | finds passages in your own books and texts by meaning, on the processor, using [qmd](https://github.com/tobi/qmd) | script here, qmd MIT |
 | [pi-hermes-memory](https://github.com/chandra447/pi-hermes-memory) | lets the model save recipes of work that succeeded | MIT, installed separately |
-| `recall-notes.ts` + `find-notes` | searches your own Markdown notes (and `MEMORY.md` summaries without filenames) by meaning (`minScore` `0.42`, `minLength` `22`), plus compact `user-*` standing rule summaries; off by default | here |
-| `recall-recipes.ts` + `find-recipes` | searches saved recipes by meaning and puts the closest match in front of the model, marked proven or unproven; off by default | here |
+| `recall-notes.ts` + `find-notes` | searches your own Markdown notes (and per-bullet `MEMORY.md` summaries without filenames) by meaning with per-note diversity (`--per-note 1`, `minScore` `0.42`, `minLength` `22`), plus compact `user-*` standing rule summaries; off by default | here |
+| `recall-recipes.ts` + `find-recipes` | searches saved recipes by meaning (`minLength` `25`) and puts the closest match in front of the model, marked proven or unproven; off by default | here |
 | `propose-notes.ts` | lets the model propose new notes or updates via `propose_note` into a separate inbox for the user to approve (rejects secrets and tool-error claims); off by default | here |
 | `read-only.ts` | folders the model may read but never change | here |
 | `safety-gate.ts` | blocks risky MCP calls (heaters, boilers, climate, HA restarts) and credential-file reads under the tools; off by default | here |

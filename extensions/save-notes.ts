@@ -33,7 +33,7 @@ const DEFAULTS = {
 	minTurnsBetweenShows: 4,
 	trackActions: true,
 	maxActions: 10,
-	searchNudgeAt: 6,
+	searchNudgeAt: 5,
 };
 
 const READ_MCP_RE = /^(GetLiveContext|GetDateTime|get_items|search|search_actions|get_history|search_statistics|get_\w+_settings|list_\w+)$/;

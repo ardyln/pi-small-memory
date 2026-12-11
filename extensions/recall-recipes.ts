@@ -5,7 +5,7 @@
  * been proven by a real check in a later session.
  *
  * Settings: recall-recipes.json in pi's agent folder. Off until that file says so, e.g.
- *   { "enabled": true, "midRun": true, "minScore": 0.4, "maxChars": 3500, "minLength": 12,
+ *   { "enabled": true, "midRun": true, "minScore": 0.4, "maxChars": 3500, "minLength": 25,
  *     "timeoutMs": 15000, "maxShowsPerSlug": 2, "minTurnsBetweenSameSlug": 8 }
  */
 import { spawn } from "node:child_process";
@@ -21,7 +21,7 @@ const DEFAULTS = {
 	midRun: true,
 	minScore: 0.4,
 	maxChars: 3500,
-	minLength: 12,
+	minLength: 25,
 	timeoutMs: 15000,
 	skillsDir: "",
 	statusDir: "",
