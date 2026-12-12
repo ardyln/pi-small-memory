@@ -34,11 +34,13 @@ const DEFAULTS = {
 	trackActions: true,
 	maxActions: 10,
 	searchNudgeAt: 5,
+	shortPromptChars: 45,
+	shortSearchNudgeAt: 3,
 };
 
 const READ_MCP_RE = /^(GetLiveContext|GetDateTime|get_items|search|search_actions|get_history|search_statistics|get_\w+_settings|list_\w+)$/;
 const LOOKUP_TOOL_RE = /^(read|tool_search)$/;
-const LOOKUP_BASH_RE = /\b(find-notes|find-text|find-recipes|ddgs|grep|rg|find|ls|cat|head|tail|wc|pwd|which|getent)\b/;
+const LOOKUP_BASH_RE = /\b(find-notes|find-text|find-recipes|ddgs|curl|wget|grep|rg|find|ls|cat|head|tail|wc|pwd|which|getent)\b/;
 
 function settings() {
 	const dir = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
@@ -78,6 +80,7 @@ export default function (pi: ExtensionAPI) {
 	let lastShowTurn = -999;
 	let consecutiveLookups = 0;
 	let nudgedAt = 0;
+	let isShortPrompt = false;
 	const actionLog: string[] = [];
 
 	const isLookupCall = (tn: string, input: any): boolean => {
@@ -153,12 +156,15 @@ export default function (pi: ExtensionAPI) {
 		lastShowTurn = -999;
 		consecutiveLookups = 0;
 		nudgedAt = 0;
+		isShortPrompt = false;
 		actionLog.length = 0;
 	});
 
-	pi.on("before_agent_start", async () => {
+	pi.on("before_agent_start", async (event: any) => {
 		consecutiveLookups = 0;
 		nudgedAt = 0;
+		const prompt = String(event?.prompt ?? "").trim();
+		isShortPrompt = conf.shortPromptChars > 0 && prompt.length > 0 && prompt.length <= conf.shortPromptChars;
 	});
 
 	pi.on("tool_result", async (event: any) => {
@@ -189,15 +195,19 @@ export default function (pi: ExtensionAPI) {
 		// Only between steps: when the model has just finished, there is nothing to carry over.
 		if (!event.toolResults?.length) return;
 		if (shortened(ctx)) return showNotes(ctx);
-		if (conf.searchNudgeAt > 0 && consecutiveLookups >= conf.searchNudgeAt && consecutiveLookups - nudgedAt >= conf.searchNudgeAt) {
+		const nudgeAt =
+			isShortPrompt && conf.shortSearchNudgeAt > 0
+				? Math.min(conf.shortSearchNudgeAt, conf.searchNudgeAt || conf.shortSearchNudgeAt)
+				: conf.searchNudgeAt;
+		if (nudgeAt > 0 && consecutiveLookups >= nudgeAt && consecutiveLookups - nudgedAt >= nudgeAt) {
 			nudgedAt = consecutiveLookups;
 			pi.sendMessage(
 				{
 					customType: "save-notes",
 					display: true,
 					content:
-						`You have made ${consecutiveLookups} lookup/search calls in a row. ` +
-						"If you already have enough to answer, if the request is ambiguous, or if the info is not found, stop searching and reply concisely now.",
+						`You have made ${consecutiveLookups} lookup/fetch calls in a row. ` +
+						"If you already have enough to answer, if multiple candidates exist, if the request is ambiguous, or if the info/tool is unavailable, stop searching and reply or ask one short clarifying question now.",
 				},
 				{ deliverAs: "steer" },
 			);

@@ -8,7 +8,7 @@ The idea: a small model does not need a huge memory if the tools around it decid
 |---|---|---|
 | Nanbeige 4.3 3B, 32K, 8-bit KV cache | thinks and uses the tools, fully on the card | [Nanbeige](https://huggingface.co/Nanbeige) |
 | [pi-tuck](https://github.com/galyavin/pi-tuck) | shortens the conversation in a moment, without asking the model | MIT, installed separately |
-| `save-notes.ts` | at 72 % full (throttled), asks the model to write down its progress; after a cut, shows a short tail of the notes plus a factual log of non-read MCP actions; nudges after repeated lookup loops (`searchNudgeAt`) | here |
+| `save-notes.ts` | at 72 % full (throttled), asks the model to write down its progress; after a cut, shows a short tail of the notes plus a factual log of non-read MCP actions; nudges after repeated lookup/fetch loops (`searchNudgeAt`, `shortSearchNudgeAt`) | here |
 | `short-output.ts` | long files and command output arrive shortened; a tool search adds three tools at most; clears narrowing filters on `GetLiveContext` (`stripLiveContextFilters`) | here |
 | `find-text` | finds passages in your own books and texts by meaning, on the processor, using [qmd](https://github.com/tobi/qmd) | script here, qmd MIT |
 | [pi-hermes-memory](https://github.com/chandra447/pi-hermes-memory) | lets the model save recipes of work that succeeded | MIT, installed separately |
